@@ -15,6 +15,7 @@ from tqdm import tqdm
 from crispo.metrics.floats import FloatDict
 from crispo.metrics.metric import Metric, MetricDict
 from crispo.optimizer.meta_prompt import MetaPrompt
+from crispo.task.analyzer import AnalyzerPrompt
 from crispo.task.critique import CritiquePrompt
 from crispo.task.example import Example
 from crispo.task.prompt import TaskPrompt
@@ -56,6 +57,9 @@ class Trainer(abc.ABC):
         max_retry=5,
         refresh_meta_prompt_each_attempt=True,
         save_every_n_steps=1,
+        analyzer_prompt: AnalyzerPrompt = None,
+        analyzer_top_k=5,
+        analyzer_num_examples=3,
     ) -> (Dict[TaskPrompt, float], str, float):
         timer = CountdownTimer(num_search_steps + 1)
         prompt_score_pairs = dict()
@@ -66,9 +70,11 @@ class Trainer(abc.ABC):
         accumulative_few_shot_example_scores = [[] for _ in range(len(train))]
         stepwise_scores = {"train": [], "dev": []}
         critiques = defaultdict(str)
+        analyzer_analysis = ""
 
         if task_llm is None:
             task_llm = meta_llm
+        analyzer_llm = meta_llm
 
         new_prompts = dict.fromkeys(initial_task_prompts)
 
@@ -79,6 +85,7 @@ class Trainer(abc.ABC):
             step_few_shot_example_scores = [[] for _ in range(len(train))]
             stepwise_scores["train"].append([])
             stepwise_scores["dev"].append([])
+            step_prompt_records = []
 
             for pi, task_prompt in enumerate(new_prompts):
                 # train
@@ -134,6 +141,14 @@ class Trainer(abc.ABC):
                         num_examples_in_critique=num_examples_in_critique,
                         metric=metric,
                     )
+                step_prompt_records.append(
+                    {
+                        "prompt": task_prompt,
+                        "score": overall_score,
+                        "predictions": predictions,
+                        "critique": critiques.get(task_prompt, ""),
+                    }
+                )
 
             # collect the prompt history
             prompt_score_pairs = self.sort_prompts_best_to_worst(
@@ -200,6 +215,32 @@ class Trainer(abc.ABC):
                         )
                     self.logger.info(msg)
 
+            # analyzer (optional): derive global conflict-aware guidance from top prompts
+            if analyzer_prompt and step_prompt_records:
+                top_prompt_records = sorted(
+                    step_prompt_records,
+                    key=lambda r: metric.key(r["score"]),
+                    reverse=True,
+                )[: max(1, analyzer_top_k)]
+                analysis_indices = list(range(min(analyzer_num_examples, len(train))))
+                analysis_examples = [train[i] for i in analysis_indices]
+                predictions_per_prompt = [
+                    [record["predictions"][i] for i in analysis_indices]
+                    for record in top_prompt_records
+                ]
+                prompt_score_pairs_for_analysis = [
+                    (record["prompt"], record["score"]) for record in top_prompt_records
+                ]
+                analyzer_analysis = self.update_analyzer(
+                    analyzer_prompt=analyzer_prompt,
+                    prompt_score_pairs=prompt_score_pairs_for_analysis,
+                    predictions_per_prompt=predictions_per_prompt,
+                    analysis_examples=analysis_examples,
+                    critiques=[record["critique"] for record in top_prompt_records],
+                    analyzer_llm=analyzer_llm,
+                    metric=metric,
+                )
+
             if step == num_search_steps:
                 break
             # self.logger.debug('### New Prompts\n')
@@ -222,6 +263,7 @@ class Trainer(abc.ABC):
                 num_few_shot_examples_in_meta_prompt=num_few_shot_examples_in_meta_prompt,
                 num_task_prompts_in_meta_prompt=num_task_prompts_in_meta_prompt,
                 num_new_prompts_in_each_step=num_new_prompts_in_each_step,
+                analyzer_analysis=analyzer_analysis,
                 refresh_meta_prompt_each_attempt=refresh_meta_prompt_each_attempt,
                 max_retry=max_retry,
             )
@@ -304,6 +346,7 @@ class Trainer(abc.ABC):
         few_shot_selection_criteria,
         num_few_shot_examples_in_meta_prompt,
         num_task_prompts_in_meta_prompt,
+        analyzer_analysis="",
     ):
         if num_few_shot_examples_in_meta_prompt:
             # self.logger.debug('### Few Shot Examples\n')
@@ -334,6 +377,7 @@ class Trainer(abc.ABC):
             critiques=[
                 critiques.get(p, None) for p, _ in promising_task_prompt_score_pairs
             ],
+            analyzer_analysis=analyzer_analysis,
         )
         # self.logger.debug('### Meta Prompt\n')
         # self.logger.debug('> ' + meta_prompt_text.replace('\n', '\n> '))
@@ -354,6 +398,7 @@ class Trainer(abc.ABC):
         num_few_shot_examples_in_meta_prompt,
         num_task_prompts_in_meta_prompt,
         num_new_prompts_in_each_step,
+        analyzer_analysis,
         refresh_meta_prompt_each_attempt,
         max_retry=5,
     ):
@@ -383,6 +428,7 @@ class Trainer(abc.ABC):
                         few_shot_selection_criteria=few_shot_selection_criteria,
                         num_few_shot_examples_in_meta_prompt=num_few_shot_examples_in_meta_prompt,
                         num_task_prompts_in_meta_prompt=num_task_prompts_in_meta_prompt,
+                        analyzer_analysis=analyzer_analysis,
                     )
 
                 generations = meta_llm.batch_generate(
@@ -410,6 +456,31 @@ class Trainer(abc.ABC):
                         counter += 1
             pd.DataFrame(table).to_csv(f"{step_save_dir}/meta-prompts.csv", index=False)
         return new_prompts
+
+    def update_analyzer(
+        self,
+        analyzer_prompt: AnalyzerPrompt,
+        prompt_score_pairs: List[Tuple[TaskPrompt, Union[float, dict, str]]],
+        predictions_per_prompt: List[Sequence[Union[str, Any]]],
+        analysis_examples: List[Example],
+        critiques: List[str],
+        analyzer_llm: LargeLanguageModel,
+        metric: Metric,
+    ) -> str:
+        metric_name = metric.__class__.__name__
+        if isinstance(metric, MetricDict):
+            metric_name = ",".join(metric.metrics.keys())
+        analyzer_text = analyzer_prompt.fill(
+            prompt_score_pairs=prompt_score_pairs,
+            predictions_per_prompt=predictions_per_prompt,
+            few_shot_examples=analysis_examples,
+            critiques=critiques,
+            metric_name=metric_name,
+        )
+        analyzer_generation = analyzer_llm.generate(analyzer_text)
+        analyzer_analysis = analyzer_prompt.parse(analyzer_generation)
+        self.logger.info(f"Analyzer: [white]{analyzer_analysis}[/white]")
+        return analyzer_analysis
 
     def evaluate(
         self,

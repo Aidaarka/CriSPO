@@ -47,6 +47,23 @@ Experiment scripts to reproduce the results in our paper are located in `experim
 [GSM](https://github.com/amazon-science/CriSPO/tree/main/experiments/gsm),
 [WebNLG](https://github.com/amazon-science/CriSPO/tree/main/experiments/webnlg)
 
+### AST Analyzer Layer (new)
+
+The AST flow now supports an optional analyzer stage inspired by conflict-aware
+multi-metric optimization:
+
+- The trainer can call an `AnalyzerPrompt` after each search step.
+- The analyzer receives top candidates, critiques, and sample predictions.
+- The parsed analyzer summary is injected into the next meta prompt as
+  `analyzer_analysis`.
+
+Enable it by passing `analyzer_prompt=...` into `Trainer.fit(...)` in AST
+experiments (see `run_crispo_ast.py` scripts for examples).
+
+#### AST + Analyzer Flow
+
+![CriSPO AST plus Analyzer flow](docs/ast_analyzer_flow.svg)
+
 ## Implement a New Task
 
 Use `experiments/summarization` as the starter kit for a new task.

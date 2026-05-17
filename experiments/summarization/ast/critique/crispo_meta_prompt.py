@@ -8,7 +8,7 @@ from typing import Optional
 from crispo.optimizer.ast.crispo_meta_prompt import CriSPOASTMetaPrompt
 from crispo.task.prompt import TaskPrompt
 from crispo.utilities.prompt_util import extract_xml_tag
-from experiments.summarization.suffix.suffix_prompt import SummarizationTaskPromptSuffix
+from experiments.summarization.ast.suffix_prompt import SummarizationTaskPromptSuffix
 
 
 @dataclass
@@ -26,6 +26,9 @@ Below are some examples:
 
 Below are some previous postscripts with their scores and critiques.
 {postscripts}
+
+Global analyzer notes for this step:
+{analyzer_analysis}
 
 Generate a short postscript that is different from all the postscripts above, and has a higher score than all the postscripts above.
 It should be concise, effective, and generally applicable to all examples above.

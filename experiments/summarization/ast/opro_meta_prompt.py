@@ -9,7 +9,7 @@ from crispo.optimizer.ast.opro_meta_prompt import OproASTMetaPrompt
 from crispo.task.example import Example
 from crispo.task.prompt import TaskPrompt
 from crispo.utilities.prompt_util import extract_xml_tag
-from experiments.summarization.suffix.suffix_prompt import SummarizationTaskPromptSuffix
+from experiments.summarization.ast.suffix_prompt import SummarizationTaskPromptSuffix
 
 
 @dataclass

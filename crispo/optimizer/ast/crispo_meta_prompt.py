@@ -26,6 +26,9 @@ Below are some examples:
 Below are some previous postscripts with their scores and critiques.
 {{postscripts}}
 
+Global analyzer notes for this step:
+{{analyzer_analysis}}
+
 Generate a short postscript that is different from all the postscripts above, and has a higher score than all the postscripts above.
 It should be concise, effective, and generally applicable to all examples above.
 
@@ -70,9 +73,20 @@ Draft your new postscript step by step:
                 )
             )
 
+        analyzer_analysis = kwargs.get("analyzer_analysis", "") or ""
+        if analyzer_analysis:
+            analyzer_analysis = (
+                "<analysis>\n"
+                f"{analyzer_analysis}\n"
+                "</analysis>"
+            )
+        else:
+            analyzer_analysis = "<analysis>Not provided for this step.</analysis>"
+
         meta_prompt_text = self.prompt.format(
             main_prompt=self.main_prompt,
             examples="\n".join(examples),
             postscripts="\n".join(instructions),
+            analyzer_analysis=analyzer_analysis,
         )
         return meta_prompt_text

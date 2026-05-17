@@ -22,6 +22,9 @@ Below are some examples:
 Below are some previous instructions with their scores and critiques.
 {instructions}
 
+Global analyzer notes for this step:
+{analyzer_analysis}
+
 Generate an instruction that is different from all the instructions above, and has a higher score than all the instructions above.
 It should be concise, effective, and generally applicable to all examples above.
 
@@ -56,9 +59,20 @@ Draft your new instruction step by step:
         for (prompt, score), critique in zip(prompt_score_pairs, critiques):
             instructions.append(self.format_instruction(prompt, score, critique))
 
+        analyzer_analysis = kwargs.get("analyzer_analysis", "") or ""
+        if analyzer_analysis:
+            analyzer_analysis = (
+                "<analysis>\n"
+                f"{analyzer_analysis}\n"
+                "</analysis>"
+            )
+        else:
+            analyzer_analysis = "<analysis>Not provided for this step.</analysis>"
+
         meta_prompt_text = self.prompt.format(
             examples="\n".join(examples),
             instructions="\n".join(instructions),
+            analyzer_analysis=analyzer_analysis,
         )
         return meta_prompt_text
 
