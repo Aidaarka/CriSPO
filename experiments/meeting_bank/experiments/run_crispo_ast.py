@@ -9,13 +9,16 @@ from experiments.meeting_bank.dataset import (
 )
 from experiments.summarization.metrics.align_score import AlignScorePrecisionX
 from experiments.summarization.metrics.rouge1 import Rouge1Fmeasure
-from experiments.summarization.suffix.critique.critique_prompt import (
+from experiments.summarization.ast.critique.analyzer_prompt import (
+    SummarizationSuffixAnalyzerPrompt,
+)
+from experiments.summarization.ast.critique.critique_prompt import (
     SuffixCritiquePrompt,
 )
-from experiments.summarization.suffix.critique.crispo_meta_prompt import (
+from experiments.summarization.ast.critique.crispo_meta_prompt import (
     SuffixCritiqueMetaPrompt,
 )
-from experiments.summarization.suffix.suffix_prompt import SummarizationTaskPromptSuffix
+from experiments.summarization.ast.suffix_prompt import SummarizationTaskPromptSuffix
 from crispo.trainer.trainer import Trainer
 from crispo.llms.bedrock.claude2 import ClaudeInstant
 
@@ -80,6 +83,7 @@ prompt_score_pairs, best_prompt_dev = trainer.fit(
     initial_task_prompts={initial_prompt},
     meta_prompt=meta_prompt,
     critique_prompt=SuffixCritiquePrompt(main_prompt=meta_prompt.main_prompt),
+    analyzer_prompt=SummarizationSuffixAnalyzerPrompt(),
     meta_llm=ClaudeInstant(temperature=1.0),
     task_llm=task_llm,
     metric=metric,
